@@ -118,6 +118,19 @@ describe("the implementer's test-file hook (Claude Code)", () => {
       "sed -i 's/a && b/c/' src/story.test.ts",
       'sed -i "s|a|b|" src/story.test.ts',
       "npx vitest run 2>&1 | tail -20 && rm src/story.test.ts",
+      String.raw`rm src/story.test\.ts`,
+      String.raw`rm src/story\.test\.ts`,
+      String.raw`r\m src/story.test.ts`,
+      String.raw`sed -i s/a/b/ src/story.test\.ts`,
+      String.raw`echo x > src/story.test\.ts`,
+      'echo x > src/"story".test.ts',
+      'echo x > "src/story".test.ts',
+      "echo x >| src/story.test.ts",
+      "echo hi & rm src/story.test.ts",
+      "(rm src/story.test.ts)",
+      "echo $(rm src/story.test.ts)",
+      "tee >(cat > src/story.test.ts)",
+      "(cd /tmp); rm src/story.test.ts",
     ]) {
       it(`denies ${JSON.stringify(command)}, which reaches a test file through a directory`, () => {
         assert.ok(denied(runHook("Bash", { command })));
@@ -148,6 +161,11 @@ describe("the implementer's test-file hook (Claude Code)", () => {
       "perl -pi -e 's/.*/x/' src/App.tsx",
       "python3 - <<'PY'\nopen('src/App.tsx','w').write('x')\nPY",
       "cat > src/App.tsx <<'EOF'\nrm -rf src\nEOF",
+      String.raw`sed -i 's/a\.b/c/' src/App.tsx`,
+      "echo x > dist/out.txt 2>&1",
+      "echo x >&2; echo y 2>&- >> dist/out.txt",
+      'echo "a & b; c" &> dist/out.txt',
+      "(cd src && cat story.test.ts) > dist/out.txt",
     ]) {
       it(`allows ${JSON.stringify(command)}, which only edits a source file`, () => {
         assert.equal(runHook("Bash", { command }).decision, undefined);
