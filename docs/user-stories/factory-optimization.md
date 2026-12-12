@@ -185,6 +185,11 @@ flowchart LR
 
 Both architectures could also adapt the factory to factors other than the issue type, for example to increase the number of review rounds depending on the blast radius of an issue, or to trigger specific CI runs that would be too time-consuming or expensive (like evaluations with real model calls) for regular issues.
 
+## Research
+
+- [Attestation Manifest](../research/attestation-manifest.md): prior art, trust and self-attestation, tools per perspective, the Change Trust Score, gaming, human factors, formal verification, and corrections to this story.
+- [Adaptive factory](../research/adaptive-factory.md): variants, orchestrator and planner against the evidence, what may adapt and what never may, and the expected savings.
+
 ## Recommendation
 
 - Use adaptive factories if you need to reduce token cost and delivery time.
