@@ -12,7 +12,7 @@ The [user story](../user-stories/factory-optimization.md#secondary-problem-token
 - **No continuous orchestrator.** It has the worst evidence on cost, the best-documented failure modes and the weakest audit trail. In our experiment the orchestrator was already 26% of the cost while doing nothing but dispatching.
 - **No separate factories per issue type.** Issue type is a weak signal. What really differs by type (screenshots for UI, evals for prompts, reversibility for migrations) fits better as **add-on checks triggered by paths** inside one Factory.
 - **Profiles may only remove optional work.** They never touch tests, `validate`, the Alignment Document Stop or the person's merge. A profile may rise during the run, never fall.
-- **Adaptation saves most on Low issues.** The experiment's issue would have been Medium, and its cheapest savings are already filed as [#47](https://github.com/albert-schilling/skills/issues/47), [#48](https://github.com/albert-schilling/skills/issues/48) and [#38](https://github.com/albert-schilling/skills/issues/38).
+- **Adaptation saves most on Low issues.** The experiment's issue would have been Medium. Of its cheapest savings, [#47](https://github.com/albert-schilling/skills/issues/47) has shipped ([#49](https://github.com/albert-schilling/skills/pull/49)), and [#48](https://github.com/albert-schilling/skills/issues/48) and [#65](https://github.com/albert-schilling/skills/issues/65) (which absorbed #38) are filed.
 
 ## What practice shows
 
@@ -77,7 +77,7 @@ Partly. A review of 2,289 studies treats MoE gating, model cascades and agent or
 | Review rounds | Low: one round, no re-review; Medium/High: another round only after a behavioural fix (#48), cap three | Review was 59.4% of tokens in ChatDev ([Tokenomics, 2601.14470](https://arxiv.org/abs/2601.14470); venue not confirmed, one note lists MSR 2026); loops damage correct code (2609.10123); scale review effort to complexity (2610.13668) |
 | Security review | Already High only ([D14](../decisions.md)); path add-ons may switch it on for Medium | RADAR eligibility gates |
 | Second test pass | Low: only if the diff touches files outside the structure outline | Our data: $0.65, 2 min |
-| Test budget | Sized by tier in the plan (#38) | First test pass was the most expensive agent |
+| Test budget | Sized by tier in the plan (#65) | First test pass was the most expensive agent |
 | Effort | Implementer and research low; reviewers medium on Low, high otherwise; planner always strong, high | Lowest-sufficient effort per step: up to −52.7% reasoning tokens, not on coding ([Ares, 2603.07915](https://arxiv.org/abs/2603.07915)); diminishing returns past a 16k thinking budget on SWE-bench ([2512.10398](https://arxiv.org/abs/2512.10398), snippet); "implement on low, verify on high" ([Claude Code team, _Spending your effort_](software-factory.md#the-claude-code-team-anthropic-claudedev-blog)) |
 | Model tier | Keep [D15](../decisions.md); don't route per step | All-Sonnet Factory scored worst; 2611.08285 |
 | Expensive CI | Path add-ons: evals with real model calls for prompts, visual checks for UI, reversibility for migrations | Proposed in the user story; matches the attestation manifest's perspectives |
@@ -104,14 +104,14 @@ Setup 1 of [the experiment](../experiments/2026-11-24-factory-comparison.md) cos
 | --- | --- | --- | --- |
 | Review, 3 rounds × 2 | $2.84 | 30% | Rounds 2–3 cost $1.43 for one structural commit; #48 saves about $1.40 and 5 min (experiment's estimate) |
 | Orchestrator | $2.46 | 26% | Fewer phases mean fewer turns, and turns drive cost (2610.15093). Saving unknown; measure |
-| Tests, first pass | $1.59 | 17% | Test budget (#38); not skipped |
+| Tests, first pass | $1.59 | 17% | Test budget (#65); not skipped |
 | Planner | $0.89 | 10% | Keep: "planning is where the quality came from" |
 | Tests, second pass | $0.65 | 7% | Conditional on Light |
 | Implementer | $0.58 | 6% | Already fast tier |
 | Researcher | $0.34 | 4% | Already fast tier, low effort |
 
 **Estimates, not measured:**
-- The experiment estimates #47 and #48 together bring a run like setup 1 to about $7 and 25–28 minutes. That run would be Standard, so profiles add little on top for it.
+- The experiment estimates #47 and #48 together bring a run like setup 1 to about $7 and 25–28 minutes. #47 has shipped since, so #48 is the open part of that saving. That run would be Standard, so profiles add little on top for it.
 - On a Low issue, a Light profile drops rounds 2–3, the second test pass and the orchestrator turns around them. We expect roughly 20–35% below a Standard run of the same issue. The figure scales the measured phase shares and assumes Low issues have a similar cost mix, which nobody has checked.
 - The largest single item is the orchestrator, which only dispatches. Moving dispatch into code, a deterministic runner that calls the model only to relay Stops, follows "own your control flow" and points the opposite way from a continuous LLM orchestrator. It needs its own experiment.
 - Issue size dominates everything. All five setups produced 1,000–1,900 lines, and splitting the issue ([D3](../decisions.md)) is the first lever.
@@ -155,7 +155,7 @@ The profiles are defined in the Factory, and the project's `riskTiers` maps path
 
 **Next experiments:**
 
-1. **Ship #47, #48 and #38 first** and re-measure a Standard run. Cheap, and it separates their saving from the profiles' saving.
+1. **Ship #48 and #65 first** (#47 has shipped) and re-measure a Standard run. Cheap, and it separates their saving from the profiles' saving.
 2. **Back-test:** assign profiles to past Flashcards runs from the harness log, and count how many would have been Light.
 3. **Light vs Standard vs plain Opus (setup 4b)** on 3–5 Low issues, each small enough for one pull request, with two runs per setup because of the noise. Measure cost, time, blind rank, must-fix findings and escalations. Fold this into the planned comparison of setups 1 and 4b.
 4. **Deterministic dispatch:** the same issue with the orchestrator as a script, to measure how much of the $2.46 is avoidable.
