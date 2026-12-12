@@ -35,48 +35,132 @@ const skippedDirectories = new Set(["node_modules", ".git", ".nx"]);
 
 // The paths a shell command may write: redirect targets, and the arguments of writing programs,
 // each resolved against the directory its part of the command runs in. Undefined when a `cd` goes
-// somewhere this can't follow before something is written.
+// somewhere this can't follow before something is written. A `cd` inside parentheses (a subshell
+// or a substitution) ends with them.
 function shellTargets(command, cwd) {
   const targets = [];
+  const enclosing = [];
   let dir = cwd;
   for (const segment of splitCommand(withoutHeredocBodies(command))) {
-    const written = [...segment.matchAll(/>>?\|?\s*(['"]?)([^\s'";&|<>()]+)\1/g)].map((m) => ({
-      path: m[2],
-      recursive: false,
-    }));
-    const words = segment
-      .trim()
-      .match(/"[^"]*"|'[^']*'|\S+/g)
-      ?.map((word) => word.replace(/['"]/g, "")) ?? [];
-    while (words.length > 0 && (prefixes.has(words[0]) || /^\w+=/.test(words[0]))) words.shift();
-    const [program = "", ...args] = words;
-    if (program === "cd" || program === "pushd") {
-      const to = args[0];
-      dir = to === undefined || /^[-~$]/.test(to) || dir === undefined ? undefined : resolve(dir, to);
-      continue;
-    }
-    const inPlace = ["sed", "perl"].includes(program) && args.some((arg) => /^-\w*i/.test(arg));
-    const gitWrite = program === "git" && writingGitCommands.has(args[0] ?? "");
-    if (writingPrograms.has(program) || inPlace || gitWrite) {
-      const paths = ["sed", "perl"].includes(program) ? scriptFreeArgs(args) : args.filter((arg) => !arg.startsWith("-"));
-      const destination = copyingPrograms.has(program) && paths.length > 1 ? paths.at(-1) : undefined;
-      // Into a folder (one that exists, or a path ending in `/`), each source lands under its name.
-      const intoFolder =
-        destination !== undefined &&
-        (destination.endsWith("/") || (dir !== undefined && isDirectory(resolve(dir, destination))));
-      for (const path of paths) {
-        if (path === destination) continue;
-        if (destination === undefined || !sourceReadingPrograms.has(program)) written.push({ path, recursive: true });
-        if (intoFolder) written.push({ path: join(destination, basename(path)), recursive: true });
+    for (const { words, redirected, opens, closes } of simpleCommands(segment)) {
+      const written = redirected.map((path) => ({ path, recursive: false }));
+      while (words.length > 0 && (prefixes.has(words[0]) || /^\w+=/.test(words[0]))) words.shift();
+      const [program = "", ...args] = words;
+      if (program === "cd" || program === "pushd") {
+        const to = args[0];
+        dir = to === undefined || /^[-~$]/.test(to) || dir === undefined ? undefined : resolve(dir, to);
       }
-      if (destination !== undefined) written.push({ path: destination, recursive: false });
+      const inPlace = ["sed", "perl"].includes(program) && args.some((arg) => /^-\w*i/.test(arg));
+      const gitWrite = program === "git" && writingGitCommands.has(args[0] ?? "");
+      if (writingPrograms.has(program) || inPlace || gitWrite) {
+        const paths = ["sed", "perl"].includes(program) ? scriptFreeArgs(args) : args.filter((arg) => !arg.startsWith("-"));
+        const destination = copyingPrograms.has(program) && paths.length > 1 ? paths.at(-1) : undefined;
+        // Into a folder (one that exists, or a path ending in `/`), each source lands under its name.
+        const intoFolder =
+          destination !== undefined &&
+          (destination.endsWith("/") || (dir !== undefined && isDirectory(resolve(dir, destination))));
+        for (const path of paths) {
+          if (path === destination) continue;
+          if (destination === undefined || !sourceReadingPrograms.has(program)) written.push({ path, recursive: true });
+          if (intoFolder) written.push({ path: join(destination, basename(path)), recursive: true });
+        }
+        if (destination !== undefined) written.push({ path: destination, recursive: false });
+      }
+      if (written.length > 0) {
+        if (dir === undefined) return undefined;
+        const from = dir;
+        targets.push(...written.map(({ path, recursive }) => widen({ path: resolve(from, path), recursive })));
+      }
+      if (opens) enclosing.push(dir);
+      else if (closes && enclosing.length > 0) dir = enclosing.pop();
     }
-    if (written.length === 0) continue;
-    if (dir === undefined) return undefined;
-    const from = dir;
-    targets.push(...written.map(({ path, recursive }) => widen({ path: resolve(from, path), recursive })));
   }
   return targets;
+}
+
+// Reads one part of a command (one without separators) into its simple commands, as the shell
+// does: quotes and backslashes are removed, and a quoted or escaped piece joins the text next to it
+// (`src/"story".test.ts`, `story.test\.ts`). A parenthesis starts or ends a subshell or a
+// substitution, so it ends the command before it. Each command has its words and the paths its
+// redirections write. A quote left open is dropped, so the words it would have joined stay apart
+// and are each checked.
+function simpleCommands(segment) {
+  const commands = [];
+  let command = { words: [], redirected: [] };
+  let word;
+  let literal = false; // whether the word has a quoted or escaped piece, so it isn't a descriptor
+  let redirect;
+  const endWord = () => {
+    if (word === undefined) return;
+    if (redirect === undefined) command.words.push(word);
+    else if (redirectWrites(redirect, word)) command.redirected.push(word);
+    word = undefined;
+    literal = false;
+    redirect = undefined;
+  };
+  for (let i = 0; i < segment.length; i++) {
+    const char = segment[i];
+    if (char === "\\") {
+      // A backslash keeps the next character as it is, and before a newline continues the line.
+      if (i + 1 < segment.length && segment[i + 1] !== "\n") {
+        word = (word ?? "") + segment[i + 1];
+        literal = true;
+      }
+      i++;
+    } else if (char === "'" || char === '"') {
+      const quoted = readQuoted(segment, i);
+      if (quoted === undefined) continue;
+      word = (word ?? "") + quoted.text;
+      literal = true;
+      i = quoted.end;
+    } else if (/\s/.test(char)) {
+      endWord();
+    } else if (char === "(" || char === ")") {
+      endWord();
+      redirect = undefined;
+      commands.push({ ...command, opens: char === "(", closes: char === ")" });
+      command = { words: [], redirected: [] };
+    } else if (char === "<" || char === ">" || (char === "&" && segment[i + 1] === ">")) {
+      // A number right before the operator is the descriptor it redirects (`2>`), not a word.
+      if (word !== undefined && !literal && /^\d+$/.test(word)) word = undefined;
+      endWord();
+      let operator = char;
+      while (/[<>&|]/.test(segment[i + 1] ?? "")) operator += segment[++i];
+      redirect = operator;
+    } else if (char === "&") {
+      endWord();
+    } else {
+      word = (word ?? "") + char;
+    }
+  }
+  endWord();
+  commands.push(command);
+  return commands;
+}
+
+// Whether a redirection writes the file it names: `>`, `>>`, `>|`, `&>` and `<>` do, but `>&2`
+// and `>&-` only point at or close a descriptor.
+function redirectWrites(operator, target) {
+  if (!operator.includes(">")) return false;
+  return !(operator.endsWith("&") && /^(\d+|-)$/.test(target));
+}
+
+// The text inside the quoted string starting at `start`, and the index of its closing quote;
+// undefined when it isn't closed. Inside double quotes a backslash escapes only \, ", $, ` and a
+// newline.
+function readQuoted(segment, start) {
+  const quote = segment[start];
+  let text = "";
+  for (let i = start + 1; i < segment.length; i++) {
+    if (segment[i] === quote) return { text, end: i };
+    if (quote === '"' && segment[i] === "\\" && '\\"$`\n'.includes(segment[i + 1] ?? "x")) {
+      if (segment[i + 1] !== "\n") text += segment[i + 1];
+      i++;
+    } else {
+      text += segment[i];
+    }
+  }
+  return undefined;
 }
 
 // The file arguments of sed or perl: their script (`s#a.*#b#`) is not a path, though a wildcard in
@@ -97,34 +181,40 @@ function scriptFreeArgs(args) {
   return files;
 }
 
-// Splits a command into its parts at `&&`, `||`, `;`, `|` and newlines, but not where one is inside
-// single or double quotes (`sed -i 's|a|b|' file`). A backslash escapes the next character outside
-// quotes and inside double quotes, so `\"` opens no quote. When a quote is left open, the quoting
-// wasn't understood, so every separator splits: a misread can only deny too much, never too little.
+// Splits a command into its parts at `&&`, `||`, `;`, `|`, `&` and newlines, but not where one is
+// inside single or double quotes (`sed -i 's|a|b|' file`), nor where it belongs to a redirection
+// (`>|`, `2>&1`, `&>`). A backslash escapes the next character outside quotes and inside double
+// quotes, so `\"` opens no quote. When a quote is left open, the quoting wasn't understood, so every
+// separator splits: a misread can only deny too much, never too little.
 function splitCommand(command) {
   const parts = [];
   let part = "";
   let quote;
+  let last = ""; // the last character outside quotes, unless it was escaped
   for (let i = 0; i < command.length; i++) {
     const char = command[i];
     if (char === "\\" && quote !== "'") {
       part += command.slice(i, i + 2);
+      last = "";
       i++;
       continue;
     }
+    const redirection = last === ">" || last === "<" || (char === "&" && command[i + 1] === ">");
     if (quote !== undefined) {
       if (char === quote) quote = undefined;
     } else if (char === "'" || char === '"') {
       quote = char;
-    } else if (/[;|\n]/.test(char) || (char === "&" && command[i + 1] === "&")) {
+    } else if (/[;|&\n]/.test(char) && !(redirection && /[|&]/.test(char))) {
       if (command.startsWith(char + char, i)) i++;
       parts.push(part);
       part = "";
+      last = "";
       continue;
     }
+    if (quote === undefined) last = char;
     part += char;
   }
-  if (quote !== undefined) return command.split(/&&|\|\||[;|\n]/);
+  if (quote !== undefined) return command.split(/&&|\|\||[;|&\n]/);
   parts.push(part);
   return parts;
 }
