@@ -1,6 +1,6 @@
-# Skills
+# Factory
 
-Agent skills by Albert Schilling. So far, one set: **the Factory**, an agent workflow that turns an issue into a pull request through fixed phases, stops whenever it needs a person's decision, and records every answer so the same question isn't asked twice. It aims to produce trust and quality, not only features.
+**The Factory** by Albert Schilling: a set of agent skills for an agent workflow that turns an issue into a pull request through fixed phases, stops whenever it needs a person's decision, and records every answer so the same question isn't asked twice. It aims to produce trust and quality, not only features.
 
 The Factory is **experimental**. [Flashcards](https://github.com/albert-schilling/flashcards) was built with it from the start. It changes as its runs show what's missing. [Why it looks the way it does](docs/decisions.md) records its design decisions and their reasons; the [research](docs/research/software-factory.md) they rest on is summarised below.
 
@@ -9,7 +9,7 @@ The Factory is **experimental**. [Flashcards](https://github.com/albert-schillin
 In the repository you want to use it in:
 
 ```bash
-npx skills add albert-schilling/skills --skill '*'
+npx skills add albert-schilling/factory --skill '*'
 ```
 
 Then, in your coding agent, run `/factory-setup`. It reads the repository, asks you what it can't find out, and does the rest: the config, the starting conventions, the phase agents and hooks, and the labels. To start a run, label an issue `ready-for-agent` and run `/factory <issue>`.
@@ -33,7 +33,7 @@ The Factory starts at a ready issue. The work before it uses established skills,
 
 1. **Grilling**: stress-test the idea; settled terms and decisions land in the glossary and decision records.
 2. **Spec**: write down what to build.
-3. **`factory-tickets`** (planned, [#6](https://github.com/albert-schilling/skills/issues/6)): split the spec into issues. Until it exists, split by hand.
+3. **`factory-tickets`** (planned, [#6](https://github.com/albert-schilling/factory/issues/6)): split the spec into issues. Until it exists, split by hand.
 4. **The person labels** the issues they accept ready (`ready-for-agent` by default, `labels.ready` in the config).
 5. **`/factory <issue>`**: a run, below, ends in a pull request the person merges.
 
